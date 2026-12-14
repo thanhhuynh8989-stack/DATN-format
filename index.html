@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0d6efd" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Chuẩn hóa ĐATN" />
+  <title>Chuẩn hóa Thể thức Đồ án Tốt nghiệp</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    body { background-color: #f4f6f9; font-family: system-ui, -apple-system, sans-serif; }
+    .app-card { border: none; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+    .drop-zone {
+      border: 2px dashed #0d6efd; border-radius: 12px; background: #f8fbff;
+      padding: 28px 16px; text-align: center; cursor: pointer; transition: 0.2s;
+    }
+    .drop-zone:hover, .drop-zone.dragover { background: #e7f1ff; }
+    .log-box {
+      background: #1e293b; color: #e2e8f0; border-radius: 10px;
+      padding: 12px; font-size: 0.85rem; max-height: 220px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+<div class="container py-4" style="max-width: 600px;">
+  <div class="card app-card p-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h5 class="fw-bold text-primary mb-0">Chuẩn hóa Đồ án Tốt nghiệp</h5>
+        <small class="text-muted">Thể thức CNTP • Xử lý trực tiếp trên thiết bị</small>
+      </div>
+      <button id="installBtn" class="btn btn-outline-primary btn-sm d-none">📲 Cài App</button>
+    </div>
+
+    <div id="dropZone" class="drop-zone mb-3">
+      <div class="fs-1 mb-1">📄</div>
+      <div class="fw-semibold">Chạm để chọn file Đồ án (.docx)</div>
+      <small class="text-muted">Bảo toàn 100% hình ảnh, sơ đồ, bảng biểu & định dạng nội dung gốc</small>
+      <input type="file" id="fileInput" accept=".docx" class="d-none" />
+    </div>
+
+    <div id="fileInfo" class="alert alert-light border d-none py-2 px-3 mb-3">
+      <div class="d-flex justify-content-between align-items-center">
+        <span id="fileName" class="fw-medium text-truncate me-2"></span>
+        <span id="fileSize" class="badge bg-secondary"></span>
+      </div>
+    </div>
+
+    <div class="mb-3">
+      <div class="form-check form-switch mb-1">
+        <input class="form-check-input" type="checkbox" id="optFormat" checked />
+        <label class="form-check-label small" for="optFormat">Chuẩn A4, lề 3-2-2-2 cm, TNR 13pt, giãn dòng 1.3, First line = 0</label>
+      </div>
+      <div class="form-check form-switch mb-1">
+        <input class="form-check-input" type="checkbox" id="optMoveLists" checked />
+        <label class="form-check-label small" for="optMoveLists">Chuyển Danh mục Bảng/Hình lên trước Mở đầu & bỏ viết tắt &lt; 4 từ</label>
+      </div>
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" id="optSortRefs" checked />
+        <label class="form-check-label small" for="optSortRefs">Tách & xếp ABC Tài liệu tham khảo (Tiếng Việt theo Tên, Anh theo Họ)</label>
+      </div>
+    </div>
+
+    <button id="processBtn" class="btn btn-primary w-100 py-2 fw-semibold" disabled>
+      ⚡ Chuẩn hóa & Tải file Word
+    </button>
+
+    <div id="logContainer" class="mt-3 d-none">
+      <div class="small fw-semibold text-secondary mb-1">Nhật ký xử lý:</div>
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const VI_REGEX = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
+
+let selectedFile = null;
+let deferredPrompt = null;
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById("installBtn").classList.remove("d-none");
+});
+document.getElementById("installBtn").addEventListener("click", async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  document.getElementById("installBtn").classList.add("d-none");
+});
+
+const dropZone = document.getElementById("dropZone");
+const fileInput = document.getElementById("fileInput");
+const processBtn = document.getElementById("processBtn");
+
+dropZone.addEventListener("click", () => fileInput.click());
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("dragover");
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", (e) => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  if (!file.name.endsWith(".docx")) {
+    alert("Vui lòng chọn tệp định dạng .docx!");
+    return;
+  }
+  selectedFile = file;
+  document.getElementById("fileName").textContent = file.name;
+  document.getElementById("fileSize").textContent = (file.size / 1024).toFixed(1) + " KB";
+  document.getElementById("fileInfo").classList.remove("d-none");
+  processBtn.disabled = false;
+}
+
+function log(msg) {
+  const box = document.getElementById("logBox");
+  document.getElementById("logContainer").classList.remove("d-none");
+  box.innerHTML += `<div>&gt; ${msg}</div>`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function getOrCreate(parent, tagName) {
+  let el = parent.getElementsByTagNameNS(W_NS, tagName)[0];
+  if (!el) {
+    el = parent.ownerDocument.createElementNS(W_NS, `w:${tagName}`);
+    parent.appendChild(el);
+  }
+  return el;
+}
+
+function setAttr(el, name, val) {
+  el.setAttributeNS(W_NS, `w:${name}`, val);
+}
+
+function getParagraphText(p) {
+  const texts = p.getElementsByTagNameNS(W_NS, "t");
+  let res = "";
+  for (let i = 0; i < texts.length; i++) res += texts[i].textContent;
+  return res;
+}
+
+function styleParagraph(p, { align = "both", firstLine = "0", leftIndent = null, lineSpacing = "312", before = "60", after = "120", keepNext = false }) {
+  const pPr = getOrCreate(p, "pPr");
+  const jc = getOrCreate(pPr, "jc");
+  setAttr(jc, "val", align);
+
+  const ind = getOrCreate(pPr, "ind");
+  setAttr(ind, "firstLine", firstLine);
+  if (leftIndent !== null) setAttr(ind, "left", leftIndent);
+
+  const spacing = getOrCreate(pPr, "spacing");
+  setAttr(spacing, "line", lineSpacing);
+  setAttr(spacing, "lineRule", "auto");
+  setAttr(spacing, "before", before);
+  setAttr(spacing, "after", after);
+
+  if (keepNext) getOrCreate(pPr, "keepNext");
+}
+
+function styleRuns(p, { sizeHalfPt = "26", overrideBold = null, overrideItalic = null, upperCase = false }) {
+  const runs = p.getElementsByTagNameNS(W_NS, "r");
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    const rPr = getOrCreate(r, "rPr");
+    const rFonts = getOrCreate(rPr, "rFonts");
+    setAttr(rFonts, "ascii", "Times New Roman");
+    setAttr(rFonts, "hAnsi", "Times New Roman");
+    setAttr(rFonts, "cs", "Times New Roman");
+    setAttr(rFonts, "eastAsia", "Times New Roman");
+
+    const sz = getOrCreate(rPr, "sz");
+    setAttr(sz, "val", sizeHalfPt);
+    const szCs = getOrCreate(rPr, "szCs");
+    setAttr(szCs, "val", sizeHalfPt);
+
+    if (overrideBold !== null) {
+      const b = getOrCreate(rPr, "b");
+      setAttr(b, "val", overrideBold ? "1" : "0");
+    }
+    if (overrideItalic !== null) {
+      const it = getOrCreate(rPr, "i");
+      setAttr(it, "val", overrideItalic ? "1" : "0");
+    }
+    if (upperCase) {
+      const ts = r.getElementsByTagNameNS(W_NS, "t");
+      for (let j = 0; j < ts.length; j++) ts[j].textContent = ts[j].textContent.toUpperCase();
+    }
+  }
+}
+
+function createStyledParagraph(xmlDoc, text, { bold = false, italic = false, align = "both", leftIndent = null, firstLine = "0" }) {
+  const p = xmlDoc.createElementNS(W_NS, "w:p");
+  styleParagraph(p, { align, firstLine, leftIndent, lineSpacing: "312", before: "40", after: "80" });
+  const r = xmlDoc.createElementNS(W_NS, "w:r");
+  const t = xmlDoc.createElementNS(W_NS, "w:t");
+  t.setAttribute("xml:space", "preserve");
+  t.textContent = text;
+  r.appendChild(t);
+  p.appendChild(r);
+  styleRuns(p, { sizeHalfPt: "26", overrideBold: bold, overrideItalic: italic });
+  return p;
+}
+
+function getViSortKey(raw) {
+  const clean = raw.replace(/^\[\d+\]\s*/, "").trim();
+  if (/^(QCVN|TCVN)/i.test(clean)) return "0_" + clean.toLowerCase();
+  const firstAuthor = clean.split(",")[0].trim();
+  const parts = firstAuthor.split(/\s+/);
+  const givenName = parts[parts.length - 1].toLowerCase();
+  return "1_" + givenName + "_" + firstAuthor.toLowerCase();
+}
+
+function getEnSortKey(raw) {
+  return raw.replace(/^\[\d+\]\s*/, "").trim().split(",")[0].trim().toLowerCase();
+}
+
+processBtn.addEventListener("click", async () => {
+  if (!selectedFile) return;
+  document.getElementById("logBox").innerHTML = "";
+  processBtn.disabled = true;
+
+  try {
+    log("Đang giải nén cấu trúc tệp .docx...");
+    const arrayBuffer = await selectedFile.arrayBuffer();
+    const zip = await JSZip.loadAsync(arrayBuffer);
+
+    const docXmlStr = await zip.file("word/document.xml").async("string");
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(docXmlStr, "application/xml");
+    const body = xmlDoc.getElementsByTagNameNS(W_NS, "body")[0];
+
+    if (document.getElementById("optFormat").checked) {
+      const sectPrs = body.getElementsByTagNameNS(W_NS, "sectPr");
+      for (let i = 0; i < sectPrs.length; i++) {
+        const pgSz = getOrCreate(sectPrs[i], "pgSz");
+        setAttr(pgSz, "w", "11906");
+        setAttr(pgSz, "h", "16838");
+        const pgMar = getOrCreate(sectPrs[i], "pgMar");
+        setAttr(pgMar, "left", "1701");
+        setAttr(pgMar, "right", "1134");
+        setAttr(pgMar, "top", "1134");
+        setAttr(pgMar, "bottom", "1134");
+      }
+      log("Đã cấu hình khổ giấy A4, lề Trái 3cm - Trên/Dưới/Phải 2cm.");
+    }
+
+    if (document.getElementById("optSortRefs").checked) {
+      let children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+      const idxTltk = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase() === "TÀI LIỆU THAM KHẢO");
+      const idxDmBangAfter = children.findIndex((el, i) => i > idxTltk && el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC"));
+
+      if (idxTltk !== -1) {
+        const endIdx = idxDmBangAfter !== -1 ? idxDmBangAfter : children.length - 1;
+        const refEls = children.slice(idxTltk + 1, endIdx).filter(el => el.localName === "p");
+        const viRefs = [], enRefs = [];
+        refEls.forEach(el => {
+          const txt = getParagraphText(el).trim();
+          if (txt && txt !== "Tiếng Việt" && txt !== "Tiếng Anh") {
+            (VI_REGEX.test(txt) ? viRefs : enRefs).push(txt);
+          }
+        });
+
+        if (viRefs.length || enRefs.length) {
+          viRefs.sort((a, b) => getViSortKey(a).localeCompare(getViSortKey(b), "vi"));
+          enRefs.sort((a, b) => getEnSortKey(a).localeCompare(getEnSortKey(b), "en"));
+
+          const anchor = refEls[0];
+          let num = 1;
+          for (const [label, list] of [["Tiếng Việt", viRefs], ["Tiếng Anh", enRefs]]) {
+            if (!list.length) continue;
+            body.insertBefore(createStyledParagraph(xmlDoc, label, { bold: true, align: "left" }), anchor);
+            for (const item of list) {
+              const clean = item.replace(/^\[\d+\]\s*/, "").trim();
+              const pRef = createStyledParagraph(xmlDoc, `[${num++}] ${clean}`, {
+                bold: false, align: "both", leftIndent: "425", firstLine: "-425"
+              });
+              body.insertBefore(pRef, anchor);
+            }
+          }
+          refEls.forEach(el => body.removeChild(el));
+          log(`Đã phân nhóm & sắp xếp ABC ${num - 1} Tài liệu tham khảo (${viRefs.length} Việt, ${enRefs.length} Anh).`);
+        }
+      }
+    }
+
+    if (document.getElementById("optMoveLists").checked) {
+      let children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+      const idxMoDau = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase() === "MỞ ĐẦU");
+      const idxDmBang = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC BẢNG"));
+      const idxDmVietTat = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC TỪ VIẾT TẮT"));
+
+      if (idxMoDau !== -1 && idxDmBang !== -1 && idxDmBang > idxMoDau) {
+        const endDm = idxDmVietTat !== -1 ? idxDmVietTat : children.length - 1;
+        const moDauEl = children[idxMoDau];
+        children.slice(idxDmBang, endDm).forEach(el => body.insertBefore(el, moDauEl));
+        log("Đã di chuyển Danh mục Bảng & Danh mục Hình lên trước Phần Mở đầu.");
+      }
+
+      if (idxDmVietTat !== -1) {
+        children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+        const curIdxVt = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC TỪ VIẾT TẮT"));
+        if (curIdxVt !== -1) {
+          const vtEls = children.slice(curIdxVt).filter(el => el.localName !== "sectPr");
+          const nonEmpty = vtEls.slice(1).filter(el => getParagraphText(el).trim().length > 0);
+          if (nonEmpty.length < 4) {
+            vtEls.forEach(el => body.removeChild(el));
+            log(`Đã gỡ bỏ Danh mục từ viết tắt (chỉ có ${nonEmpty.length} từ < 4 từ quy định).`);
+          }
+        }
+      }
+    }
+
+    if (document.getElementById("optFormat").checked) {
+      const allParas = Array.from(body.childNodes).filter(n => n.localName === "p");
+      let startedBody = false;
+      let inTltk = false;
+
+      for (const p of allParas) {
+        const raw = getParagraphText(p).trim();
+        const upper = raw.toUpperCase();
+        if (["LỜI CAM ĐOAN", "LỜI CẢM ƠN", "MỞ ĐẦU"].includes(upper)) startedBody = true;
+        if (!startedBody || !raw) continue;
+        if (upper === "TÀI LIỆU THAM KHẢO") inTltk = true;
+        if (inTltk && (raw === "Tiếng Việt" || raw === "Tiếng Anh" || /^\[\d+\]/.test(raw))) continue;
+
+        const hasDrawing = p.getElementsByTagNameNS(W_NS, "drawing").length > 0;
+
+        if (/^(CHƯƠNG\s+\d+|MỞ ĐẦU|TÀI LIỆU THAM KHẢO|LỜI CAM ĐOAN|LỜI CẢM ƠN|MỤC LỤC|DANH MỤC)/.test(upper)) {
+          styleParagraph(p, { align: "both", keepNext: true });
+          styleRuns(p, { sizeHalfPt: "26", overrideBold: true, overrideItalic: false, upperCase: true });
+        } else if (/^\d+(\.\d+){1,3}\.?\s+/.test(raw)) {
+          const level = raw.split(/\s+/)[0].replace(/\.$/, "").split(".").length - 1;
+          styleParagraph(p, { align: "both", keepNext: true });
+          styleRuns(p, { sizeHalfPt: "26", overrideBold: true, overrideItalic: level >= 3 });
+        } else if (/^Bảng\s+\d+\.\d+\./.test(raw)) {
+          styleParagraph(p, { align: "left", lineSpacing: "276", before: "100", after: "60", keepNext: true });
+          styleRuns(p, { sizeHalfPt: "24", overrideBold: true, overrideItalic: false });
+        } else if (/^Hình\s+\d+\.\d+\./.test(raw)) {
+          styleParagraph(p, { align: "center", lineSpacing: "276", before: "60", after: "120" });
+          styleRuns(p, { sizeHalfPt: "24", overrideBold: false, overrideItalic: true });
+        } else if (hasDrawing) {
+          styleParagraph(p, { align: "center", keepNext: true });
+        } else {
+          styleParagraph(p, { align: "both" });
+          styleRuns(p, { sizeHalfPt: "26", overrideBold: null, overrideItalic: null });
+        }
+      }
+
+      const tables = body.getElementsByTagNameNS(W_NS, "tbl");
+      for (let t = 0; t < tables.length; t++) {
+        const rows = tables[t].getElementsByTagNameNS(W_NS, "tr");
+        for (let r = 0; r < rows.length; r++) {
+          const cells = rows[r].getElementsByTagNameNS(W_NS, "tc");
+          for (let c = 0; c < cells.length; c++) {
+            const cellParas = cells[c].getElementsByTagNameNS(W_NS, "p");
+            for (let cp = 0; cp < cellParas.length; cp++) {
+              styleParagraph(cellParas[cp], {
+                align: r === 0 ? "center" : "left",
+                lineSpacing: "276", before: "30", after: "30"
+              });
+              styleRuns(cellParas[cp], {
+                sizeHalfPt: "22",
+                overrideBold: r === 0 ? true : null,
+                overrideItalic: null
+              });
+            }
+          }
+        }
+      }
+      log(`Đã định dạng xong ${allParas.length} đoạn văn và ${tables.length} bảng biểu.`);
+    }
+
+    const settingsFile = zip.file("word/settings.xml");
+    if (settingsFile) {
+      const sXml = parser.parseFromString(await settingsFile.async("string"), "application/xml");
+      const sRoot = sXml.getElementsByTagNameNS(W_NS, "settings")[0];
+      if (sRoot) {
+        const upd = getOrCreate(sRoot, "updateFields");
+        setAttr(upd, "val", "true");
+        zip.file("word/settings.xml", new XMLSerializer().serializeToString(sXml));
+      }
+    }
+
+    const outXml = new XMLSerializer().serializeToString(xmlDoc);
+    zip.file("word/document.xml", outXml);
+    const outBlob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+
+    const outName = selectedFile.name.replace(/\.docx$/i, "_ChuanFormat.docx");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(outBlob);
+    link.download = outName;
+    link.click();
+    log(`✅ Hoàn tất! Đã tải xuống tệp: ${outName}`);
+  } catch (err) {
+    log(`❌ Lỗi xử lý: ${err.message}`);
+  } finally {
+    processBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
