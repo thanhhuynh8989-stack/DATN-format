@@ -1,4 +1,4 @@
-const CACHE_NAME = "datn-formatter-v1";
+const CACHE_NAME = "datn-formatter-v2";
 const ASSETS = [
   "./",
   "./index.html",
