@@ -22,18 +22,18 @@
     .drop-zone:hover, .drop-zone.dragover { background: #e7f1ff; }
     .log-box {
       background: #1e293b; color: #e2e8f0; border-radius: 10px;
-      padding: 12px; font-size: 0.85rem; max-height: 220px; overflow-y: auto;
+      padding: 12px; font-size: 0.85rem; max-height: 260px; overflow-y: auto;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
   </style>
 </head>
 <body>
-<div class="container py-4" style="max-width: 600px;">
+<div class="container py-4" style="max-width: 640px;">
   <div class="card app-card p-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
       <div>
         <h5 class="fw-bold text-primary mb-0">Chuẩn hóa Đồ án Tốt nghiệp</h5>
-        <small class="text-muted">Thể thức CNTP • Xử lý trực tiếp trên thiết bị</small>
+        <small class="text-muted">Thể thức CNTP (15/10/2024) • Xử lý trực tiếp trên thiết bị</small>
       </div>
       <button id="installBtn" class="btn btn-outline-primary btn-sm d-none">📲 Cài App</button>
     </div>
@@ -41,7 +41,7 @@
     <div id="dropZone" class="drop-zone mb-3">
       <div class="fs-1 mb-1">📄</div>
       <div class="fw-semibold">Chạm để chọn file Đồ án (.docx)</div>
-      <small class="text-muted">Bảo toàn 100% hình ảnh, sơ đồ, bảng biểu & định dạng nội dung gốc</small>
+      <small class="text-muted">Bảo toàn 100% hình ảnh, biểu đồ, công thức & tái cấu trúc đúng quy định</small>
       <input type="file" id="fileInput" accept=".docx" class="d-none" />
     </div>
 
@@ -55,15 +55,15 @@
     <div class="mb-3">
       <div class="form-check form-switch mb-1">
         <input class="form-check-input" type="checkbox" id="optFormat" checked />
-        <label class="form-check-label small" for="optFormat">Chuẩn A4, lề 3-2-2-2 cm, TNR 13pt, giãn dòng 1.3, First line = 0</label>
+        <label class="form-check-label small" for="optFormat">A4, lề 3-2-2-2 cm, TNR 13pt, giãn dòng 1.3, First line = 0, Bảng & Tên bảng/hình 11pt</label>
       </div>
       <div class="form-check form-switch mb-1">
-        <input class="form-check-input" type="checkbox" id="optMoveLists" checked />
-        <label class="form-check-label small" for="optMoveLists">Chuyển Danh mục Bảng/Hình lên trước Mở đầu & bỏ viết tắt &lt; 4 từ</label>
+        <input class="form-check-input" type="checkbox" id="optStructure" checked />
+        <label class="form-check-label small" for="optStructure">Chuẩn hóa thứ tự phần đầu (Trang phụ bìa, Cam đoan, Cảm ơn, Mục lục, Danh mục) & Số trang i, ii / 1, 2</label>
       </div>
       <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" id="optSortRefs" checked />
-        <label class="form-check-label small" for="optSortRefs">Tách & xếp ABC Tài liệu tham khảo (Tiếng Việt theo Tên, Anh theo Họ)</label>
+        <label class="form-check-label small" for="optSortRefs">Phân nhóm & xếp ABC Tài liệu tham khảo (Tiếng Việt theo Tên, Anh theo Họ)</label>
       </div>
     </div>
 
@@ -80,6 +80,11 @@
 
 <script>
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types";
+const XML_NS = "http://www.w3.org/XML/1998/namespace";
+
 const VI_REGEX = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
 
 let selectedFile = null;
@@ -136,13 +141,19 @@ function log(msg) {
   box.scrollTop = box.scrollHeight;
 }
 
-function getOrCreate(parent, tagName) {
+function getOrCreate(parent, tagName, prepend = false) {
   let el = parent.getElementsByTagNameNS(W_NS, tagName)[0];
   if (!el) {
     el = parent.ownerDocument.createElementNS(W_NS, `w:${tagName}`);
-    parent.appendChild(el);
+    if (prepend && parent.firstChild) parent.insertBefore(el, parent.firstChild);
+    else parent.appendChild(el);
   }
   return el;
+}
+
+function removeTag(parent, tagName) {
+  const els = Array.from(parent.getElementsByTagNameNS(W_NS, tagName));
+  els.forEach(e => e.parentNode && e.parentNode.removeChild(e));
 }
 
 function setAttr(el, name, val) {
@@ -156,14 +167,39 @@ function getParagraphText(p) {
   return res;
 }
 
-function styleParagraph(p, { align = "both", firstLine = "0", leftIndent = null, lineSpacing = "312", before = "60", after = "120", keepNext = false }) {
-  const pPr = getOrCreate(p, "pPr");
+function hasTabOrPageRef(p) {
+  return p.getElementsByTagNameNS(W_NS, "tab").length > 0 || /\t\s*([ivxlcdm]+|\d+)\s*$/i.test(getParagraphText(p));
+}
+
+function normalizeTextArtifacts(p) {
+  const texts = p.getElementsByTagNameNS(W_NS, "t");
+  for (let i = 0; i < texts.length; i++) {
+    let s = texts[i].textContent;
+    s = s.replace(/\bHình(\d+\.\d+)/g, "Hình $1");
+    s = s.replace(/\bBảng(\d+\.\d+)/g, "Bảng $1");
+    s = s.replace(/\bSamonella\b/g, "Salmonella");
+    texts[i].textContent = s;
+  }
+}
+
+function styleParagraph(p, {
+  align = "both",
+  firstLine = "0",
+  leftIndent = null,
+  lineSpacing = "312",
+  before = "60",
+  after = "120",
+  keepNext = false,
+  pageBreakBefore = null
+}) {
+  const pPr = getOrCreate(p, "pPr", true);
   const jc = getOrCreate(pPr, "jc");
   setAttr(jc, "val", align);
 
   const ind = getOrCreate(pPr, "ind");
   setAttr(ind, "firstLine", firstLine);
   if (leftIndent !== null) setAttr(ind, "left", leftIndent);
+  else ind.removeAttributeNS(W_NS, "left");
 
   const spacing = getOrCreate(pPr, "spacing");
   setAttr(spacing, "line", lineSpacing);
@@ -172,13 +208,17 @@ function styleParagraph(p, { align = "both", firstLine = "0", leftIndent = null,
   setAttr(spacing, "after", after);
 
   if (keepNext) getOrCreate(pPr, "keepNext");
+  else removeTag(pPr, "keepNext");
+
+  if (pageBreakBefore === true) getOrCreate(pPr, "pageBreakBefore");
+  else if (pageBreakBefore === false) removeTag(pPr, "pageBreakBefore");
 }
 
 function styleRuns(p, { sizeHalfPt = "26", overrideBold = null, overrideItalic = null, upperCase = false }) {
   const runs = p.getElementsByTagNameNS(W_NS, "r");
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
-    const rPr = getOrCreate(r, "rPr");
+    const rPr = getOrCreate(r, "rPr", true);
     const rFonts = getOrCreate(rPr, "rFonts");
     setAttr(rFonts, "ascii", "Times New Roman");
     setAttr(rFonts, "hAnsi", "Times New Roman");
@@ -193,10 +233,14 @@ function styleRuns(p, { sizeHalfPt = "26", overrideBold = null, overrideItalic =
     if (overrideBold !== null) {
       const b = getOrCreate(rPr, "b");
       setAttr(b, "val", overrideBold ? "1" : "0");
+      const bCs = getOrCreate(rPr, "bCs");
+      setAttr(bCs, "val", overrideBold ? "1" : "0");
     }
     if (overrideItalic !== null) {
       const it = getOrCreate(rPr, "i");
       setAttr(it, "val", overrideItalic ? "1" : "0");
+      const itCs = getOrCreate(rPr, "iCs");
+      setAttr(itCs, "val", overrideItalic ? "1" : "0");
     }
     if (upperCase) {
       const ts = r.getElementsByTagNameNS(W_NS, "t");
@@ -205,30 +249,153 @@ function styleRuns(p, { sizeHalfPt = "26", overrideBold = null, overrideItalic =
   }
 }
 
-function createStyledParagraph(xmlDoc, text, { bold = false, italic = false, align = "both", leftIndent = null, firstLine = "0" }) {
+function createStyledParagraph(xmlDoc, text, {
+  bold = false,
+  italic = false,
+  align = "both",
+  leftIndent = null,
+  firstLine = "0",
+  sizeHalfPt = "26",
+  before = "40",
+  after = "80",
+  pageBreakBefore = false
+} = {}) {
   const p = xmlDoc.createElementNS(W_NS, "w:p");
-  styleParagraph(p, { align, firstLine, leftIndent, lineSpacing: "312", before: "40", after: "80" });
+  styleParagraph(p, { align, firstLine, leftIndent, lineSpacing: "312", before, after, pageBreakBefore });
   const r = xmlDoc.createElementNS(W_NS, "w:r");
   const t = xmlDoc.createElementNS(W_NS, "w:t");
-  t.setAttribute("xml:space", "preserve");
+  t.setAttributeNS(XML_NS, "xml:space", "preserve");
   t.textContent = text;
   r.appendChild(t);
   p.appendChild(r);
-  styleRuns(p, { sizeHalfPt: "26", overrideBold: bold, overrideItalic: italic });
+  styleRuns(p, { sizeHalfPt, overrideBold: bold, overrideItalic: italic });
+  return p;
+}
+
+function createPageBreakParagraph(xmlDoc) {
+  const p = xmlDoc.createElementNS(W_NS, "w:p");
+  const r = xmlDoc.createElementNS(W_NS, "w:r");
+  const br = xmlDoc.createElementNS(W_NS, "w:br");
+  setAttr(br, "type", "page");
+  r.appendChild(br);
+  p.appendChild(r);
   return p;
 }
 
 function getViSortKey(raw) {
   const clean = raw.replace(/^\[\d+\]\s*/, "").trim();
-  if (/^(QCVN|TCVN)/i.test(clean)) return "0_" + clean.toLowerCase();
-  const firstAuthor = clean.split(",")[0].trim();
+  if (/^(QCVN|TCVN|Quyết định|Thông tư|Nghị định)/i.test(clean)) {
+    return "0_" + clean.toLowerCase();
+  }
+  const authorPart = clean.split(/[,(]/)[0].trim();
+  if (/^(Bộ|Cục|Viện|Tổng cục|Tổ chức|Nhà xuất bản|Trung tâm|Sở|Ủy ban)/i.test(authorPart)) {
+    return "1_" + authorPart.toLowerCase();
+  }
+  const firstAuthor = authorPart.replace(/\s+và\s+cộng\s+sự.*$/i, "").trim();
   const parts = firstAuthor.split(/\s+/);
   const givenName = parts[parts.length - 1].toLowerCase();
-  return "1_" + givenName + "_" + firstAuthor.toLowerCase();
+  return "2_" + givenName + "_" + firstAuthor.toLowerCase();
 }
 
 function getEnSortKey(raw) {
-  return raw.replace(/^\[\d+\]\s*/, "").trim().split(",")[0].trim().toLowerCase();
+  const clean = raw.replace(/^\[\d+\]\s*/, "").trim();
+  return clean.split(/[,(]/)[0].trim().toLowerCase();
+}
+
+function configureSectPr(sectPr, { pgNumFmt = "decimal", pgNumStart = null, titlePg = false, headerRid = null, footerRid = null }) {
+  const pgSz = getOrCreate(sectPr, "pgSz");
+  setAttr(pgSz, "w", "11906");
+  setAttr(pgSz, "h", "16838");
+
+  const pgMar = getOrCreate(sectPr, "pgMar");
+  setAttr(pgMar, "left", "1701");
+  setAttr(pgMar, "right", "1134");
+  setAttr(pgMar, "top", "1134");
+  setAttr(pgMar, "bottom", "1134");
+  setAttr(pgMar, "header", "567");
+  setAttr(pgMar, "footer", "567");
+  setAttr(pgMar, "gutter", "0");
+
+  const pgNumType = getOrCreate(sectPr, "pgNumType");
+  setAttr(pgNumType, "fmt", pgNumFmt);
+  if (pgNumStart !== null) setAttr(pgNumType, "start", String(pgNumStart));
+  else pgNumType.removeAttributeNS(W_NS, "start");
+
+  if (titlePg) getOrCreate(sectPr, "titlePg");
+  else removeTag(sectPr, "titlePg");
+
+  if (headerRid) {
+    removeTag(sectPr, "headerReference");
+    const hRef = sectPr.ownerDocument.createElementNS(W_NS, "w:headerReference");
+    setAttr(hRef, "type", "default");
+    hRef.setAttributeNS(R_NS, "r:id", headerRid);
+    sectPr.insertBefore(hRef, sectPr.firstChild);
+  }
+  if (footerRid) {
+    removeTag(sectPr, "footerReference");
+    const fRef = sectPr.ownerDocument.createElementNS(W_NS, "w:footerReference");
+    setAttr(fRef, "type", "default");
+    fRef.setAttributeNS(R_NS, "r:id", footerRid);
+    sectPr.insertBefore(fRef, sectPr.firstChild);
+  }
+}
+
+function buildHeaderXml(parser) {
+  const str = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="${W_NS}">
+  <w:p>
+    <w:pPr>
+      <w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="808080"/></w:pBdr>
+      <w:tabs><w:tab w:val="right" w:pos="9071"/></w:tabs>
+      <w:ind w:firstLine="0"/>
+    </w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:i/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>Đồ án tốt nghiệp</w:t></w:r>
+    <w:r><w:tab/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:i/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>Đại học Duy Tân</w:t></w:r>
+  </w:p>
+</w:hdr>`;
+  return parser.parseFromString(str, "application/xml");
+}
+
+function buildFooterXml(parser, gvhd, svth) {
+  const safeGvhd = (gvhd || "Huỳnh Ngọc Thành").replace(/[<>&]/g, "");
+  const safeSvth = (svth || "Sinh viên thực hiện").replace(/[<>&]/g, "");
+  const str = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:w="${W_NS}">
+  <w:p>
+    <w:pPr>
+      <w:pBdr><w:top w:val="single" w:sz="6" w:space="4" w:color="808080"/></w:pBdr>
+      <w:tabs>
+        <w:tab w:val="center" w:pos="4535"/>
+        <w:tab w:val="right" w:pos="9071"/>
+      </w:tabs>
+      <w:ind w:firstLine="0"/>
+    </w:pPr>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:i/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">GVHD: ${safeGvhd}</w:t></w:r>
+    <w:r><w:tab/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:fldChar w:fldCharType="begin"/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:fldChar w:fldCharType="separate"/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>1</w:t></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:fldChar w:fldCharType="end"/></w:r>
+    <w:r><w:tab/></w:r>
+    <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:i/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">SVTH: ${safeSvth}</w:t></w:r>
+  </w:p>
+</w:ftr>`;
+  return parser.parseFromString(str, "application/xml");
+}
+
+function fixStylesXml(stylesDoc) {
+  const styles = stylesDoc.getElementsByTagNameNS(W_NS, "style");
+  for (let i = 0; i < styles.length; i++) {
+    const st = styles[i];
+    const rPr = getOrCreate(st, "rPr", true);
+    const rFonts = getOrCreate(rPr, "rFonts");
+    setAttr(rFonts, "ascii", "Times New Roman");
+    setAttr(rFonts, "hAnsi", "Times New Roman");
+    setAttr(rFonts, "cs", "Times New Roman");
+    setAttr(rFonts, "eastAsia", "Times New Roman");
+  }
 }
 
 processBtn.addEventListener("click", async () => {
@@ -237,15 +404,293 @@ processBtn.addEventListener("click", async () => {
   processBtn.disabled = true;
 
   try {
-    log("Đang giải nén cấu trúc tệp .docx...");
+    log("Đang giải nén và phân tích cấu trúc tệp .docx...");
     const arrayBuffer = await selectedFile.arrayBuffer();
     const zip = await JSZip.loadAsync(arrayBuffer);
+    const parser = new DOMParser();
+    const serializer = new XMLSerializer();
 
     const docXmlStr = await zip.file("word/document.xml").async("string");
-    const parser = new DOMParser();
     const xmlDoc = parser.parseFromString(docXmlStr, "application/xml");
     const body = xmlDoc.getElementsByTagNameNS(W_NS, "body")[0];
 
+    // Chuẩn hóa default font trong word/styles.xml
+    const stylesFile = zip.file("word/styles.xml");
+    if (stylesFile) {
+      const stylesDoc = parser.parseFromString(await stylesFile.async("string"), "application/xml");
+      fixStylesXml(stylesDoc);
+      zip.file("word/styles.xml", serializer.serializeToString(stylesDoc));
+    }
+
+    // Trích xuất tên SVTH & GVHD từ phần đầu văn bản
+    let svth = "", gvhd = "";
+    const initParas = Array.from(body.getElementsByTagNameNS(W_NS, "p")).slice(0, 35);
+    for (const p of initParas) {
+      const t = getParagraphText(p).trim();
+      const mSv = t.match(/Sinh viên thực hiện\s*:?\s*(.+)/i);
+      if (mSv) svth = mSv[1].trim();
+      const mGv = t.match(/Giảng viên hướng dẫn\s*:?\s*(.+)/i);
+      if (mGv) gvhd = mGv[1].trim();
+    }
+
+    // 1. Sắp xếp & phân nhóm Tài liệu tham khảo (nếu bật)
+    if (document.getElementById("optSortRefs").checked) {
+      const children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+      const idxTltk = children.findIndex(el => {
+        if (el.localName !== "p" || hasTabOrPageRef(el)) return false;
+        const u = getParagraphText(el).trim().toUpperCase();
+        return u === "TÀI LIỆU THAM KHẢO" || u === "DANH MỤC TÀI LIỆU THAM KHẢO";
+      });
+
+      if (idxTltk !== -1) {
+        const idxNextMajor = children.findIndex((el, i) => {
+          if (i <= idxTltk || el.localName !== "p") return false;
+          const u = getParagraphText(el).trim().toUpperCase();
+          return /^(PHỤ LỤC|DANH MỤC BẢNG|DANH MỤC CÁC BẢNG|DANH MỤC HÌNH|DANH MỤC TỪ VIẾT TẮT)/.test(u);
+        });
+        const endIdx = idxNextMajor !== -1 ? idxNextMajor : children.length - 1;
+        const refEls = children.slice(idxTltk + 1, endIdx).filter(el => el.localName === "p");
+
+        const viRefs = [], enRefs = [], webRefs = [];
+        refEls.forEach(el => {
+          const txt = getParagraphText(el).trim();
+          if (!txt) return;
+          if (/^(I+\.|[1-3]\.)?\s*(TÀI LIỆU TIẾNG VIỆT|TIẾNG VIỆT|TÀI LIỆU NƯỚC NGOÀI|TÀI LIỆU TIẾNG ANH|TIẾNG ANH|\*?WEBSITE)$/i.test(txt)) return;
+          if (/^(\[\d+\]\s*)?(https?:\/\/|www\.|[a-z0-9-]+\.(vn|com|net|org|edu|gov|de))/i.test(txt)) {
+            webRefs.push(txt);
+          } else if (VI_REGEX.test(txt)) {
+            viRefs.push(txt);
+          } else {
+            enRefs.push(txt);
+          }
+        });
+
+        if (viRefs.length || enRefs.length || webRefs.length) {
+          viRefs.sort((a, b) => getViSortKey(a).localeCompare(getViSortKey(b), "vi"));
+          enRefs.sort((a, b) => getEnSortKey(a).localeCompare(getEnSortKey(b), "en"));
+
+          const anchor = refEls[0];
+          let num = 1;
+          const groups = [
+            ["Tiếng Việt", viRefs],
+            ["Tiếng Anh", enRefs],
+            ["Website", webRefs]
+          ];
+          for (const [label, list] of groups) {
+            if (!list.length) continue;
+            body.insertBefore(createStyledParagraph(xmlDoc, label, { bold: true, align: "left", before: "100", after: "60" }), anchor);
+            for (const item of list) {
+              const clean = item.replace(/^\[\d+\]\s*/, "").trim();
+              const pRef = createStyledParagraph(xmlDoc, `[${num++}] ${clean}`, {
+                bold: false, align: "both", leftIndent: "425", firstLine: "-425", before: "30", after: "60"
+              });
+              body.insertBefore(pRef, anchor);
+            }
+          }
+          refEls.forEach(el => body.removeChild(el));
+          log(`Đã phân nhóm & sắp xếp ABC ${num - 1} Tài liệu tham khảo (${viRefs.length} Việt, ${enRefs.length} Anh${webRefs.length ? ", " + webRefs.length + " Web" : ""}).`);
+        }
+      }
+    }
+
+    // 2. Tái cấu trúc Front Matter, Trang phụ bìa, Danh mục & Section Breaks
+    if (document.getElementById("optStructure").checked) {
+      // Xóa mọi sectPr inline nằm bên trong các đoạn văn cũ để gom về chuẩn 2 Section
+      const inlineSectPrs = Array.from(body.querySelectorAll ? body.getElementsByTagNameNS(W_NS, "sectPr") : []);
+      const finalSectPr = body.lastElementChild && body.lastElementChild.localName === "sectPr"
+        ? body.lastElementChild
+        : null;
+      inlineSectPrs.forEach(sp => {
+        if (sp !== finalSectPr && sp.parentNode) sp.parentNode.removeChild(sp);
+      });
+
+      let children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+      const findHeadingIdx = (regex, startFrom = 0) => children.findIndex((el, i) => {
+        if (i < startFrom || el.localName !== "p" || hasTabOrPageRef(el)) return false;
+        return regex.test(getParagraphText(el).trim().toUpperCase());
+      });
+
+      const idxMucLuc = findHeadingIdx(/^MỤC LỤC$/);
+      const idxDmBang = findHeadingIdx(/^DANH MỤC (CÁC )?BẢNG/);
+      const idxDmHinh = findHeadingIdx(/^DANH MỤC (CÁC )?HÌNH/);
+      const idxDmVietTat = findHeadingIdx(/^DANH MỤC (CÁC )?TỪ VIẾT TẮT/);
+      const idxCamDoan = findHeadingIdx(/^LỜI CAM ĐOAN$/);
+      const idxCamOn = findHeadingIdx(/^LỜI CẢM ƠN$/);
+      let idxMoDau = findHeadingIdx(/^MỞ ĐẦU$/);
+      if (idxMoDau === -1) idxMoDau = findHeadingIdx(/^1\.\s*LÝ DO CHỌN ĐỀ TÀI/);
+      const idxChuong1 = findHeadingIdx(/^CHƯƠNG\s+1[\.\:]/);
+
+      // Xác định vùng Trang bìa (nếu tồn tại trước khối front-matter đầu tiên)
+      const frontCandidates = [idxMucLuc, idxDmBang, idxDmHinh, idxCamDoan, idxCamOn, idxMoDau].filter(x => x !== -1);
+      const firstFrontIdx = frontCandidates.length ? Math.min(...frontCandidates) : -1;
+
+      if (firstFrontIdx > 3) {
+        const coverEls = children.slice(0, firstFrontIdx);
+        const hasCoverText = coverEls.some(el => /ĐẠI HỌC DUY TÂN|ĐỒ ÁN TỐT NGHIỆP/i.test(getParagraphText(el)));
+        if (hasCoverText) {
+          // Chuẩn hóa Trang bìa: TNR 14pt in hoa, tên đề tài 20pt in đậm
+          let inTitle = false;
+          coverEls.forEach(el => {
+            if (el.localName !== "p") return;
+            const t = getParagraphText(el).trim();
+            if (/^ĐỒ ÁN TỐT NGHIỆP$/i.test(t)) {
+              inTitle = true;
+              styleParagraph(el, { align: "center", before: "120", after: "120" });
+              styleRuns(el, { sizeHalfPt: "36", overrideBold: true, upperCase: true });
+              return;
+            }
+            if (/^(Thuộc nhóm ngành|Sinh viên|Giảng viên|ĐÀ NẴNG)/i.test(t)) inTitle = false;
+            if (inTitle && t) {
+              styleParagraph(el, { align: "center", before: "60", after: "60" });
+              styleRuns(el, { sizeHalfPt: "40", overrideBold: true, upperCase: true });
+            } else if (t) {
+              const isCentered = /^(ĐẠI HỌC|TRƯỜNG|KHOA|---|ĐÀ NẴNG)/i.test(t);
+              styleParagraph(el, { align: isCentered ? "center" : "left", leftIndent: isCentered ? null : "1134", before: "40", after: "40" });
+              styleRuns(el, { sizeHalfPt: "28", overrideBold: isCentered, upperCase: isCentered });
+            }
+          });
+
+          // Kiểm tra xem đã có Trang phụ bìa chưa; nếu chưa thì nhân bản Trang bìa làm Trang phụ bìa
+          const coverCount = coverEls.filter(el => el.localName === "p" && /ĐỒ ÁN TỐT NGHIỆP/i.test(getParagraphText(el))).length;
+          if (coverCount === 1) {
+            const anchorAfterCover = children[firstFrontIdx];
+            body.insertBefore(createPageBreakParagraph(xmlDoc), anchorAfterCover);
+            coverEls.forEach(el => {
+              const clone = el.cloneNode(true);
+              body.insertBefore(clone, anchorAfterCover);
+            });
+            body.insertBefore(createPageBreakParagraph(xmlDoc), anchorAfterCover);
+            log("Đã tạo bổ sung Trang phụ bìa (đánh số trang i) theo đúng quy định.");
+          }
+        }
+      }
+
+      // Cập nhật lại danh sách node sau khi chèn Trang phụ bìa và sắp xếp đúng thứ tự Front Matter:
+      // [Lời cam đoan] -> [Lời cảm ơn] -> [Mục lục] -> [Danh mục từ viết tắt] -> [Danh mục bảng] -> [Danh mục hình] -> [MỞ ĐẦU]
+      children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
+      const getBlock = (startRegex, stopRegexes) => {
+        const s = children.findIndex(el => el.localName === "p" && !hasTabOrPageRef(el) && startRegex.test(getParagraphText(el).trim().toUpperCase()));
+        if (s === -1) return [];
+        let e = children.length;
+        for (let i = s + 1; i < children.length; i++) {
+          const el = children[i];
+          if (el.localName === "sectPr") { e = i; break; }
+          if (el.localName === "p" && !hasTabOrPageRef(el)) {
+            const u = getParagraphText(el).trim().toUpperCase();
+            if (stopRegexes.some(rx => rx.test(u))) { e = i; break; }
+          }
+        }
+        return children.slice(s, e);
+      };
+
+      const stopAllFront = [
+        /^MỤC LỤC$/, /^DANH MỤC (CÁC )?BẢNG/, /^DANH MỤC (CÁC )?HÌNH/,
+        /^DANH MỤC (CÁC )?TỪ VIẾT TẮT/, /^LỜI CAM ĐOAN$/, /^LỜI CẢM ƠN$/,
+        /^MỞ ĐẦU$/, /^1\.\s*LÝ DO CHỌN ĐỀ TÀI/, /^CHƯƠNG\s+1[\.\:]/
+      ];
+
+      const blkCamDoan = getBlock(/^LỜI CAM ĐOAN$/, stopAllFront);
+      const blkCamOn = getBlock(/^LỜI CẢM ƠN$/, stopAllFront);
+      const blkMucLuc = getBlock(/^MỤC LỤC$/, stopAllFront);
+      const blkVietTat = getBlock(/^DANH MỤC (CÁC )?TỪ VIẾT TẮT/, stopAllFront);
+      const blkBang = getBlock(/^DANH MỤC (CÁC )?BẢNG/, stopAllFront);
+      const blkHinh = getBlock(/^DANH MỤC (CÁC )?HÌNH/, stopAllFront);
+
+      // Xác định điểm neo MỞ ĐẦU
+      let moDauAnchor = children.find(el => el.localName === "p" && !hasTabOrPageRef(el) && /^MỞ ĐẦU$/.test(getParagraphText(el).trim().toUpperCase()));
+      if (!moDauAnchor) {
+        const lyDoEl = children.find(el => el.localName === "p" && !hasTabOrPageRef(el) && /^1\.\s*LÝ DO CHỌN ĐỀ TÀI/.test(getParagraphText(el).trim().toUpperCase()));
+        if (lyDoEl) {
+          moDauAnchor = createStyledParagraph(xmlDoc, "MỞ ĐẦU", { bold: true, align: "center", before: "120", after: "180" });
+          body.insertBefore(moDauAnchor, lyDoEl);
+          log("Đã bổ sung tiêu đề chính MỞ ĐẦU trước mục 1. Lý do chọn đề tài.");
+        }
+      }
+
+      if (moDauAnchor) {
+        const orderedBlocks = [blkCamDoan, blkCamOn, blkMucLuc, blkVietTat, blkBang, blkHinh];
+        orderedBlocks.forEach((blk, bIdx) => {
+          if (!blk.length) return;
+          // Kiểm tra từ viết tắt < 4 từ thì loại bỏ
+          if (blk === blkVietTat) {
+            const items = blk.slice(1).filter(el => el.localName === "p" && getParagraphText(el).trim().length > 0);
+            if (items.length < 4) {
+              blk.forEach(el => el.parentNode && el.parentNode.removeChild(el));
+              log(`Đã gỡ bỏ Danh mục từ viết tắt (chỉ có ${items.length} từ < 4 từ quy định).`);
+              return;
+            }
+          }
+          blk.forEach((el, idx) => {
+            if (idx === 0 && el.localName === "p") {
+              styleParagraph(el, { align: "center", pageBreakBefore: true, keepNext: true, before: "120", after: "160" });
+            }
+            body.insertBefore(el, moDauAnchor);
+          });
+        });
+
+        // Chèn Section Break (Next Page) ngay trước MỞ ĐẦU để tách phần đánh số La Mã (i, ii, iii, iv) và Ả-rập (1, 2, 3...)
+        const secBreakP = xmlDoc.createElementNS(W_NS, "w:p");
+        const secBreakPPr = xmlDoc.createElementNS(W_NS, "w:pPr");
+        const sec1Pr = xmlDoc.createElementNS(W_NS, "w:sectPr");
+        secBreakPPr.appendChild(sec1Pr);
+        secBreakP.appendChild(secBreakPPr);
+        body.insertBefore(secBreakP, moDauAnchor);
+
+        // Tạo Header & Footer chuẩn cho tài liệu
+        const relsPath = "word/_rels/document.xml.rels";
+        const ctPath = "[Content_Types].xml";
+        const relsDoc = parser.parseFromString(await zip.file(relsPath).async("string"), "application/xml");
+        const relsRoot = relsDoc.documentElement;
+        const ctDoc = parser.parseFromString(await zip.file(ctPath).async("string"), "application/xml");
+        const ctRoot = ctDoc.documentElement;
+
+        const existingRels = Array.from(relsRoot.getElementsByTagName("Relationship"));
+        let maxId = existingRels.reduce((mx, r) => {
+          const m = (r.getAttribute("Id") || "").match(/^rId(\d+)$/);
+          return m ? Math.max(mx, parseInt(m[1], 10)) : mx;
+        }, 100);
+
+        const hRid = `rId${++maxId}`;
+        const fRomanRid = `rId${++maxId}`;
+        const fArabicRid = `rId${++maxId}`;
+
+        zip.file("word/header_dtu.xml", serializer.serializeToString(buildHeaderXml(parser)));
+        zip.file("word/footer_dtu_roman.xml", serializer.serializeToString(buildFooterXml(parser, gvhd, svth)));
+        zip.file("word/footer_dtu_arabic.xml", serializer.serializeToString(buildFooterXml(parser, gvhd, svth)));
+
+        const addRel = (id, type, target) => {
+          const rel = relsDoc.createElementNS(PKG_REL_NS, "Relationship");
+          rel.setAttribute("Id", id);
+          rel.setAttribute("Type", type);
+          rel.setAttribute("Target", target);
+          relsRoot.appendChild(rel);
+        };
+        addRel(hRid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header", "header_dtu.xml");
+        addRel(fRomanRid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer", "footer_dtu_roman.xml");
+        addRel(fArabicRid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer", "footer_dtu_arabic.xml");
+
+        const addOverride = (partName, contentType) => {
+          const ov = ctDoc.createElementNS(CT_NS, "Override");
+          ov.setAttribute("PartName", partName);
+          ov.setAttribute("ContentType", contentType);
+          ctRoot.appendChild(ov);
+        };
+        addOverride("/word/header_dtu.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml");
+        addOverride("/word/footer_dtu_roman.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml");
+        addOverride("/word/footer_dtu_arabic.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml");
+
+        zip.file(relsPath, serializer.serializeToString(relsDoc));
+        zip.file(ctPath, serializer.serializeToString(ctDoc));
+
+        configureSectPr(sec1Pr, { pgNumFmt: "lowerRoman", pgNumStart: 0, titlePg: true, headerRid: hRid, footerRid: fRomanRid });
+        if (finalSectPr) {
+          configureSectPr(finalSectPr, { pgNumFmt: "decimal", pgNumStart: 1, titlePg: false, headerRid: hRid, footerRid: fArabicRid });
+        }
+        log("Đã tái cấu trúc Front Matter & thiết lập đánh số trang La Mã (i, ii...) / Ả-rập (1, 2...).");
+      }
+    }
+
+    // 3. Định dạng toàn bộ đoạn văn, tiêu đề, bảng biểu & nhãn Bảng/Hình
     if (document.getElementById("optFormat").checked) {
       const sectPrs = body.getElementsByTagNameNS(W_NS, "sectPr");
       for (let i = 0; i < sectPrs.length; i++) {
@@ -258,111 +703,90 @@ processBtn.addEventListener("click", async () => {
         setAttr(pgMar, "top", "1134");
         setAttr(pgMar, "bottom", "1134");
       }
-      log("Đã cấu hình khổ giấy A4, lề Trái 3cm - Trên/Dưới/Phải 2cm.");
-    }
 
-    if (document.getElementById("optSortRefs").checked) {
-      let children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
-      const idxTltk = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase() === "TÀI LIỆU THAM KHẢO");
-      const idxDmBangAfter = children.findIndex((el, i) => i > idxTltk && el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC"));
-
-      if (idxTltk !== -1) {
-        const endIdx = idxDmBangAfter !== -1 ? idxDmBangAfter : children.length - 1;
-        const refEls = children.slice(idxTltk + 1, endIdx).filter(el => el.localName === "p");
-        const viRefs = [], enRefs = [];
-        refEls.forEach(el => {
-          const txt = getParagraphText(el).trim();
-          if (txt && txt !== "Tiếng Việt" && txt !== "Tiếng Anh") {
-            (VI_REGEX.test(txt) ? viRefs : enRefs).push(txt);
-          }
-        });
-
-        if (viRefs.length || enRefs.length) {
-          viRefs.sort((a, b) => getViSortKey(a).localeCompare(getViSortKey(b), "vi"));
-          enRefs.sort((a, b) => getEnSortKey(a).localeCompare(getEnSortKey(b), "en"));
-
-          const anchor = refEls[0];
-          let num = 1;
-          for (const [label, list] of [["Tiếng Việt", viRefs], ["Tiếng Anh", enRefs]]) {
-            if (!list.length) continue;
-            body.insertBefore(createStyledParagraph(xmlDoc, label, { bold: true, align: "left" }), anchor);
-            for (const item of list) {
-              const clean = item.replace(/^\[\d+\]\s*/, "").trim();
-              const pRef = createStyledParagraph(xmlDoc, `[${num++}] ${clean}`, {
-                bold: false, align: "both", leftIndent: "425", firstLine: "-425"
-              });
-              body.insertBefore(pRef, anchor);
-            }
-          }
-          refEls.forEach(el => body.removeChild(el));
-          log(`Đã phân nhóm & sắp xếp ABC ${num - 1} Tài liệu tham khảo (${viRefs.length} Việt, ${enRefs.length} Anh).`);
-        }
-      }
-    }
-
-    if (document.getElementById("optMoveLists").checked) {
-      let children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
-      const idxMoDau = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase() === "MỞ ĐẦU");
-      const idxDmBang = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC BẢNG"));
-      const idxDmVietTat = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC TỪ VIẾT TẮT"));
-
-      if (idxMoDau !== -1 && idxDmBang !== -1 && idxDmBang > idxMoDau) {
-        const endDm = idxDmVietTat !== -1 ? idxDmVietTat : children.length - 1;
-        const moDauEl = children[idxMoDau];
-        children.slice(idxDmBang, endDm).forEach(el => body.insertBefore(el, moDauEl));
-        log("Đã di chuyển Danh mục Bảng & Danh mục Hình lên trước Phần Mở đầu.");
-      }
-
-      if (idxDmVietTat !== -1) {
-        children = Array.from(body.childNodes).filter(n => n.nodeType === 1);
-        const curIdxVt = children.findIndex(el => el.localName === "p" && getParagraphText(el).trim().toUpperCase().startsWith("DANH MỤC TỪ VIẾT TẮT"));
-        if (curIdxVt !== -1) {
-          const vtEls = children.slice(curIdxVt).filter(el => el.localName !== "sectPr");
-          const nonEmpty = vtEls.slice(1).filter(el => getParagraphText(el).trim().length > 0);
-          if (nonEmpty.length < 4) {
-            vtEls.forEach(el => body.removeChild(el));
-            log(`Đã gỡ bỏ Danh mục từ viết tắt (chỉ có ${nonEmpty.length} từ < 4 từ quy định).`);
-          }
-        }
-      }
-    }
-
-    if (document.getElementById("optFormat").checked) {
-      const allParas = Array.from(body.childNodes).filter(n => n.localName === "p");
+      const allParas = Array.from(body.childNodes).filter(n => n.nodeType === 1 && n.localName === "p");
       let startedBody = false;
       let inTltk = false;
+      let currentChapter = 0;
+      let tableCountInChapter = 0;
 
       for (const p of allParas) {
+        normalizeTextArtifacts(p);
         const raw = getParagraphText(p).trim();
         const upper = raw.toUpperCase();
-        if (["LỜI CAM ĐOAN", "LỜI CẢM ƠN", "MỞ ĐẦU"].includes(upper)) startedBody = true;
+
+        if (!hasTabOrPageRef(p) && /^(LỜI CAM ĐOAN|LỜI CẢM ƠN|MỤC LỤC|DANH MỤC|MỞ ĐẦU|CHƯƠNG\s+1)/.test(upper)) {
+          startedBody = true;
+        }
         if (!startedBody || !raw) continue;
-        if (upper === "TÀI LIỆU THAM KHẢO") inTltk = true;
-        if (inTltk && (raw === "Tiếng Việt" || raw === "Tiếng Anh" || /^\[\d+\]/.test(raw))) continue;
 
-        const hasDrawing = p.getElementsByTagNameNS(W_NS, "drawing").length > 0;
+        if (!hasTabOrPageRef(p) && /^(TÀI LIỆU THAM KHẢO|DANH MỤC TÀI LIỆU THAM KHẢO)$/.test(upper)) {
+          inTltk = true;
+        } else if (!hasTabOrPageRef(p) && /^PHỤ LỤC/.test(upper)) {
+          inTltk = false;
+        }
 
-        if (/^(CHƯƠNG\s+\d+|MỞ ĐẦU|TÀI LIỆU THAM KHẢO|LỜI CAM ĐOAN|LỜI CẢM ƠN|MỤC LỤC|DANH MỤC)/.test(upper)) {
-          styleParagraph(p, { align: "both", keepNext: true });
-          styleRuns(p, { sizeHalfPt: "26", overrideBold: true, overrideItalic: false, upperCase: true });
-        } else if (/^\d+(\.\d+){1,3}\.?\s+/.test(raw)) {
+        if (inTltk && (raw === "Tiếng Việt" || raw === "Tiếng Anh" || raw === "Website" || /^\[\d+\]/.test(raw))) {
+          continue;
+        }
+
+        // Các dòng trong Mục lục / Danh mục bảng / Danh mục hình (có Tab trỏ số trang)
+        if (hasTabOrPageRef(p)) {
+          const isChapterLine = /^(CHƯƠNG\s+\d+|MỞ ĐẦU|TÀI LIỆU THAM KHẢO|DANH MỤC|LỜI CAM ĐOAN|LỜI CẢM ƠN|PHỤ LỤC)/i.test(raw);
+          styleParagraph(p, { align: "left", lineSpacing: "276", before: "20", after: "40" });
+          styleRuns(p, { sizeHalfPt: "26", overrideBold: isChapterLine, overrideItalic: false });
+          continue;
+        }
+
+        const chMatch = upper.match(/^CHƯƠNG\s+(\d+)/);
+        if (chMatch) {
+          currentChapter = parseInt(chMatch[1], 10);
+          tableCountInChapter = 0;
+        }
+
+        const hasDrawing = p.getElementsByTagNameNS(W_NS, "drawing").length > 0 || p.getElementsByTagNameNS(W_NS, "pict").length > 0;
+
+        if (/^(CHƯƠNG\s+\d+|MỞ ĐẦU|DANH MỤC TÀI LIỆU THAM KHẢO|TÀI LIỆU THAM KHẢO|LỜI CAM ĐOAN|LỜI CẢM ƠN|MỤC LỤC|DANH MỤC|PHỤ LỤC(\s+\d+)?)/.test(upper) && raw.length < 100) {
+          const isMajorChapter = /^(CHƯƠNG\s+\d+|MỞ ĐẦU|DANH MỤC TÀI LIỆU THAM KHẢO|TÀI LIỆU THAM KHẢO|PHỤ LỤC(\s+\d+)?)/.test(upper);
+          styleParagraph(p, {
+            align: "center",
+            pageBreakBefore: isMajorChapter ? true : null,
+            keepNext: true,
+            before: "120",
+            after: "160"
+          });
+          styleRuns(p, { sizeHalfPt: "28", overrideBold: true, overrideItalic: false, upperCase: true });
+        } else if (/^\d+(\.\d+){1,3}\.?\s+/.test(raw) && raw.length < 180) {
           const level = raw.split(/\s+/)[0].replace(/\.$/, "").split(".").length - 1;
-          styleParagraph(p, { align: "both", keepNext: true });
+          styleParagraph(p, { align: "both", keepNext: true, before: "100", after: "80" });
           styleRuns(p, { sizeHalfPt: "26", overrideBold: true, overrideItalic: level >= 3 });
-        } else if (/^Bảng\s+\d+\.\d+\./.test(raw)) {
+        } else if (/^Bảng\s+\d+\.\d+[\.\:]?\s+/i.test(raw)) {
+          // Tự động đánh lại số Bảng theo chương để tránh lỗi trùng số (vd: trùng Bảng 3.6)
+          if (currentChapter > 0) {
+            tableCountInChapter++;
+            const expectedPrefix = `Bảng ${currentChapter}.${tableCountInChapter}.`;
+            const ts = p.getElementsByTagNameNS(W_NS, "t");
+            if (ts.length > 0) {
+              const full = getParagraphText(p);
+              const replaced = full.replace(/^Bảng\s+\d+\.\d+[\.\:]?/i, expectedPrefix);
+              ts[0].textContent = replaced;
+              for (let k = 1; k < ts.length; k++) ts[k].textContent = "";
+            }
+          }
           styleParagraph(p, { align: "left", lineSpacing: "276", before: "100", after: "60", keepNext: true });
-          styleRuns(p, { sizeHalfPt: "24", overrideBold: true, overrideItalic: false });
-        } else if (/^Hình\s+\d+\.\d+\./.test(raw)) {
+          styleRuns(p, { sizeHalfPt: "22", overrideBold: true, overrideItalic: false });
+        } else if (/^Hình\s+\d+\.\d+[\.\:]?\s+/i.test(raw)) {
           styleParagraph(p, { align: "center", lineSpacing: "276", before: "60", after: "120" });
-          styleRuns(p, { sizeHalfPt: "24", overrideBold: false, overrideItalic: true });
+          styleRuns(p, { sizeHalfPt: "22", overrideBold: false, overrideItalic: true });
         } else if (hasDrawing) {
-          styleParagraph(p, { align: "center", keepNext: true });
+          styleParagraph(p, { align: "center", keepNext: true, before: "80", after: "40" });
         } else {
-          styleParagraph(p, { align: "both" });
+          styleParagraph(p, { align: "both", firstLine: "0", lineSpacing: "312", before: "40", after: "100" });
           styleRuns(p, { sizeHalfPt: "26", overrideBold: null, overrideItalic: null });
         }
       }
 
+      // Định dạng toàn bộ Bảng biểu: cỡ chữ 11pt (22 half-pt), căn giữa hàng tiêu đề
       const tables = body.getElementsByTagNameNS(W_NS, "tbl");
       for (let t = 0; t < tables.length; t++) {
         const rows = tables[t].getElementsByTagNameNS(W_NS, "tr");
@@ -371,22 +795,27 @@ processBtn.addEventListener("click", async () => {
           for (let c = 0; c < cells.length; c++) {
             const cellParas = cells[c].getElementsByTagNameNS(W_NS, "p");
             for (let cp = 0; cp < cellParas.length; cp++) {
+              normalizeTextArtifacts(cellParas[cp]);
+              const isCaptionInCell = /^(Hình|Bảng)\s+\d+\.\d+/i.test(getParagraphText(cellParas[cp]).trim());
               styleParagraph(cellParas[cp], {
-                align: r === 0 ? "center" : "left",
-                lineSpacing: "276", before: "30", after: "30"
+                align: (r === 0 || isCaptionInCell) ? "center" : "left",
+                lineSpacing: "276",
+                before: "30",
+                after: "30"
               });
               styleRuns(cellParas[cp], {
                 sizeHalfPt: "22",
-                overrideBold: r === 0 ? true : null,
-                overrideItalic: null
+                overrideBold: r === 0 ? true : (isCaptionInCell ? false : null),
+                overrideItalic: isCaptionInCell ? true : null
               });
             }
           }
         }
       }
-      log(`Đã định dạng xong ${allParas.length} đoạn văn và ${tables.length} bảng biểu.`);
+      log(`Đã chuẩn hóa ${allParas.length} đoạn văn và ${tables.length} bảng biểu (cỡ chữ 11pt).`);
     }
 
+    // Bật tự động cập nhật mục lục / số trang khi mở trên Word
     const settingsFile = zip.file("word/settings.xml");
     if (settingsFile) {
       const sXml = parser.parseFromString(await settingsFile.async("string"), "application/xml");
@@ -394,20 +823,22 @@ processBtn.addEventListener("click", async () => {
       if (sRoot) {
         const upd = getOrCreate(sRoot, "updateFields");
         setAttr(upd, "val", "true");
-        zip.file("word/settings.xml", new XMLSerializer().serializeToString(sXml));
+        zip.file("word/settings.xml", serializer.serializeToString(sXml));
       }
     }
 
-    const outXml = new XMLSerializer().serializeToString(xmlDoc);
-    zip.file("word/document.xml", outXml);
-    const outBlob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    zip.file("word/document.xml", serializer.serializeToString(xmlDoc));
+    const outBlob = await zip.generateAsync({
+      type: "blob",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    });
 
     const outName = selectedFile.name.replace(/\.docx$/i, "_ChuanFormat.docx");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(outBlob);
     link.download = outName;
     link.click();
-    log(`✅ Hoàn tất! Đã tải xuống tệp: ${outName}`);
+    log(`✅ Hoàn tất! Đã xuất tệp chuẩn thể thức: ${outName}`);
   } catch (err) {
     log(`❌ Lỗi xử lý: ${err.message}`);
   } finally {
